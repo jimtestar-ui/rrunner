@@ -84,12 +84,18 @@ function renderPage(message, appUrl) {
         });
 
         var finalUrl = appUrl.toString();
+        var launchUrl = finalUrl;
+        var isExpoGo = /^exp:\/\//i.test(finalUrl);
+        if (/Android/i.test(navigator.userAgent) && isExpoGo) {
+          launchUrl = finalUrl.replace(/^exp:\/\//i, "intent://") + "#Intent;scheme=exp;package=host.exp.exponent;end";
+        }
         var openLink = document.getElementById("open-app");
         if (openLink) {
-          openLink.href = finalUrl;
+          openLink.href = launchUrl;
+          if (isExpoGo) openLink.textContent = "Open in Expo Go";
         }
 
-        window.location.href = finalUrl;
+        window.location.href = launchUrl;
       })();
     </script>` : ""}
   </body>
