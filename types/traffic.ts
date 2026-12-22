@@ -45,6 +45,7 @@ export interface Destination {
   cardColor: string;
   isPriority: boolean;
   status: TrafficStatus;
+  atLocation?: boolean;
   trafficColor: TrafficColor;
   delayMinutes: number | null;
   etaMinutes: number | null;

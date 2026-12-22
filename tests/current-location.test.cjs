@@ -13,7 +13,7 @@ function load(location, platform, fetch, navigator) {
   }, module, module.exports, fetch, navigator);
   return module.exports;
 }
-const destination = { id: "a", latitude: 42, longitude: -83, status: "READY", trafficColor: "GREEN", delayMinutes: 1, etaMinutes: 11, normalMinutes: 10, congestionSegments: [], alternateRouteExists: true };
+const destination = { id: "a", latitude: 42.1, longitude: -83, status: "READY", trafficColor: "GREEN", delayMinutes: 1, etaMinutes: 11, normalMinutes: 10, congestionSegments: [], alternateRouteExists: true };
 const state = { destinations: [destination], trafficServiceUrl: "https://test.invalid", trafficDataSource: "REAL", Traffic_Threshold: { greenMaxMinutes: 5, redOverMinutes: 15 }, refreshStatus: "READY", lastRefreshAt: "2020-01-01T00:00:00Z" };
 const location = { requestForegroundPermissionsAsync: async () => ({ status: "granted" }), Accuracy: { High: 4 } };
 const response = { ok: true, json: async () => ({ results: [{ destinationId: "a", delayMinutes: 3, etaMinutes: 13, normalMinutes: 10, alternateRouteExists: false }] }) };
@@ -45,4 +45,27 @@ test("a traffic service failure does not invent demo traffic", async () => {
   const result = await traffic.refreshAllTraffic(state);
   assert.equal(result.destinations[0].status, "STALE");
   assert.equal(result.lastRefreshAt, state.lastRefreshAt);
+});
+
+test("one refresh skips nearby destinations and routes only distant ones", async () => {
+  const sent = [];
+  const traffic = load({ ...location, getCurrentPositionAsync: async () => ({
+    coords: { latitude: 42, longitude: -83, accuracy: 15 }, timestamp: Date.now()
+  }) }, "android", async (_, options) => { sent.push(JSON.parse(options.body).destinations.map(d => d.id)); return response; });
+  const home = { ...destination, id: "home", latitude: 42.0004 };
+  const result = await traffic.refreshAllTraffic({ ...state, destinations: [home, destination] });
+  assert.equal(result.destinations[0].atLocation, true);
+  assert.equal(result.destinations[0].etaMinutes, 0);
+  assert.equal(result.destinations[0].delayMinutes, 0);
+  assert.equal(result.destinations[1].delayMinutes, 3);
+  await traffic.refreshAllTraffic({ ...state, destinations: [home] });
+  assert.deepEqual(sent, [["a"]]);
+});
+test("low precision cannot confirm an arrival", async () => {
+  const traffic = load({ ...location, getCurrentPositionAsync: async () => ({
+    coords: { latitude: 42.1, longitude: -83, accuracy: 80 }, timestamp: Date.now()
+  }) }, "android", async () => response);
+  const result = await traffic.refreshAllTraffic(state);
+  assert.equal(result.destinations[0].warning, "Location uncertain");
+  assert.equal(result.destinations[0].delayMinutes, null);
 });

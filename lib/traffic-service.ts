@@ -80,23 +80,50 @@ function unavailable(destination: Destination, source: AppState["trafficDataSour
   return { ...destination, status: destination.delayMinutes !== null ? "STALE" : "UNKNOWN", warning: "Traffic unavailable. Refresh to check again." };
 }
 
+const ARRIVAL_RADIUS_METERS = 50;
+
+function isNearby(origin: Driver_Location, { latitude, longitude }: Destination) {
+  if (latitude == null || longitude == null || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return false;
+  const radians = Math.PI / 180;
+  const a = Math.sin((latitude - origin.latitude) * radians / 2) ** 2 +
+    Math.cos(origin.latitude * radians) * Math.cos(latitude * radians) *
+    Math.sin((longitude - origin.longitude) * radians / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.sqrt(a)) <= ARRIVAL_RADIUS_METERS;
+}
+
 export async function refreshAllTraffic(state: AppState): Promise<AppState> {
   const active = state.destinations;
   const activeIds = new Set(active.map((item) => item.id));
   if (!active.length) return state;
   try {
     const origin = await getDriverLocation();
-    const results = await backendTrafficService(origin, { ...state, destinations: active });
+    const nearby = new Set(active.filter(item => isNearby(origin, item)).map(item => item.id));
+    const precise = origin.accuracyMeters != null && origin.accuracyMeters <= ARRIVAL_RADIUS_METERS;
+    const routed = active.filter(item => !nearby.has(item.id));
+    // A failed route lookup must not invalidate a locally confirmed arrival.
+    const results = routed.length
+      ? await backendTrafficService(origin, { ...state, destinations: routed }).catch(() => [])
+      : [];
     const checkedAt = new Date().toISOString();
     let successCount = 0;
     const destinations = state.destinations.map((destination) => {
       if (!activeIds.has(destination.id)) return destination;
+      if (nearby.has(destination.id)) {
+        if (!precise) return { ...unavailable(destination, "UNKNOWN"), atLocation: false, warning: "Location uncertain" };
+        successCount++;
+        const arrived: Destination = {
+          ...destination, atLocation: true, status: "READY", trafficColor: "GREEN",
+          delayMinutes: 0, etaMinutes: 0, normalMinutes: 0, alternateRouteExists: null,
+          congestionSegments: [], warning: undefined, updatedAt: checkedAt, lastKnownGood: undefined,
+        };
+        return arrived;
+      }
       const matches = results.filter((item) => item?.destinationId === destination.id);
       const result = matches.length === 1 ? matches[0] : undefined;
       if (!validResult(result)) return unavailable(destination, state.trafficDataSource);
       successCount++;
       const next: Destination = {
-        ...destination, status: "READY",
+        ...destination, status: "READY", atLocation: false,
         trafficColor: classifyTraffic(result.delayMinutes, state.Traffic_Threshold),
         delayMinutes: result.delayMinutes, etaMinutes: result.etaMinutes, normalMinutes: result.normalMinutes,
         alternateRouteExists: result.alternateRouteExists,
@@ -112,7 +139,8 @@ export async function refreshAllTraffic(state: AppState): Promise<AppState> {
       trafficDataSource: successCount ? "REAL" : state.trafficDataSource === "DEMO" ? "UNKNOWN" : state.trafficDataSource,
       refreshStatus: successCount === active.length ? "READY" : "ERROR",
       lastRefreshAt: successCount ? checkedAt : state.lastRefreshAt,
-      errorMessage: successCount === active.length ? undefined : `Traffic unavailable for ${active.length - successCount} locations. Old results are marked.`,
+      errorMessage: nearby.size && !precise ? "Location uncertain. Enable precise location and refresh when parked."
+        : successCount === active.length ? undefined : `Traffic unavailable for ${active.length - successCount} locations. Old results are marked.`,
     };
   } catch (error) {
     const permission = error instanceof Error && error.message === "LOCATION_PERMISSION";

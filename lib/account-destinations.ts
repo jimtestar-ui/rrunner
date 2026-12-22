@@ -131,6 +131,7 @@ export function mergeSavedDestinationsWithTraffic(
     return {
       ...savedDestination,
       status: currentDestination.status,
+      atLocation: currentDestination.atLocation,
       trafficColor: currentDestination.trafficColor,
       delayMinutes: currentDestination.delayMinutes,
       etaMinutes: currentDestination.etaMinutes,

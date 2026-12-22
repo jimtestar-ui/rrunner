@@ -18,10 +18,11 @@ interface Props {
 }
 
 export function DestinationTile({ destination, compact, ultraCompact, tileWidth, showQuip }: Props) {
-  const delay = destination.delayMinutes === null ? "--" : `+ ${destination.delayMinutes} MIN`;
+  const arrived = destination.atLocation && destination.status === "READY";
+  const delay = arrived ? "0 MIN" : destination.delayMinutes === null ? "--" : `+ ${destination.delayMinutes} MIN`;
   const backgroundColor = destination.cardColor || "#0b9db9";
   const dotColor = dotColors[destination.trafficColor] ?? dotColors.UNKNOWN;
-  const reasonLabel = showQuip ? getWittyLabel(destination) : getDefaultLabel(destination);
+  const reasonLabel = arrived ? "At location" : destination.warning === "Location uncertain" ? "Location uncertain" : showQuip ? getWittyLabel(destination) : getDefaultLabel(destination);
 
   return (
     <Pressable
